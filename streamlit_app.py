@@ -1,151 +1,103 @@
 import streamlit as st
 import pandas as pd
-import math
-from pathlib import Path
+import plotly.express as px
 
-# Set the title and favicon that appear in the Browser's tab bar.
+# -------------------------------
+# 1. 基本设置
+# -------------------------------
 st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
+    page_title="테니스 선수 경력 통계 분석",
+    page_icon="🎾",
+    layout="wide"
 )
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+# -------------------------------
+# 2. 제목
+# -------------------------------
+st.title("🎾 테니스 선수의 직업 경력 통계 분석")
+st.write("프로 테니스 선수들의 출전 수, 승률, 대满贯 우승 등을 시각화하여 한눈에 분석할 수 있는 대시보드입니다.")
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+# -------------------------------
+# 3. 예시 데이터 생성
+# -------------------------------
+players = {
+    "선수명": ["노바크 조코비치", "라파엘 Nadal", "로저 페더러", "세라나 윌리엄스", "마리아 샤라포바", "이수민"],
+    "국가": ["세르비아", "스페인", "스위스", "미국", "러시아", "한국"],
+    "나이": [36, 37, 42, 42, 36, 28],
+    "대满贯 우승": [24, 22, 20, 23, 5, 0],
+    "경기 출전 수": [1600, 1500, 1520, 1100, 800, 200],
+    "승률(%)": [83, 82, 82, 84, 79, 65],
+    "최고 랭킹": [1, 1, 1, 1, 1, 50]
+}
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
+df = pd.DataFrame(players)
 
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
+# -------------------------------
+# 4. 사이드바 추가
+# -------------------------------
+st.sidebar.header("⚙️ 필터 설정")
 
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
-
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
-    )
-
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
-
-    return gdp_df
-
-gdp_df = get_gdp_data()
-
-# -----------------------------------------------------------------------------
-# Draw the actual page
-
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
-
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
-
-# Add some spacing
-''
-''
-
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
-
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
-
-countries = gdp_df['Country Code'].unique()
-
-if not len(countries):
-    st.warning("Select at least one country")
-
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
-
-''
-''
-''
-
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
-
-st.header('GDP over time', divider='gray')
-
-''
-
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
+# 국가 선택
+country_filter = st.sidebar.multiselect(
+    "국가 선택:",
+    options=df["국가"].unique(),
+    default=df["국가"].unique()
 )
 
-''
-''
+# 선수 검색
+search_name = st.sidebar.text_input("선수 검색 (예: 조코비치)")
 
+# 정렬 옵션
+sort_option = st.sidebar.selectbox(
+    "정렬 기준:",
+    ["대满贯 우승", "승률(%)", "경기 출전 수", "최고 랭킹"]
+)
 
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
+# 데이터 보이기 여부
+show_table = st.sidebar.checkbox("선수 데이터 표시", value=True)
 
-st.header(f'GDP in {to_year}', divider='gray')
+# 그래프 선택
+graph_type = st.sidebar.radio(
+    "그래프 종류 선택:",
+    ["대满贯 우승 비교", "승률 비교", "경기 출전 수 비교", "국가 분포"]
+)
 
-''
+# -------------------------------
+# 5. 필터 적용
+# -------------------------------
+filtered_df = df[df["국가"].isin(country_filter)]
 
-cols = st.columns(4)
+if search_name:
+    filtered_df = filtered_df[filtered_df["선수명"].str.contains(search_name)]
 
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
+filtered_df = filtered_df.sort_values(by=sort_option, ascending=False)
 
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
+# -------------------------------
+# 6. 데이터 테이블 표시
+# -------------------------------
+if show_table:
+    st.subheader("📋 선수 기본 데이터")
+    st.dataframe(filtered_df, use_container_width=True)
 
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
-        else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
+# -------------------------------
+# 7. 선택된 그래프 출력
+# -------------------------------
+if graph_type == "대满贯 우승 비교":
+    st.subheader("🏆 선수별 대满贯 우승 수")
+    fig = px.bar(filtered_df, x="선수명", y="대满贯 우승", color="국가", text="대满贯 우승")
+    st.plotly_chart(fig, use_container_width=True)
 
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+elif graph_type == "승률 비교":
+    st.subheader("📈 선수별 승률 비교")
+    fig = px.line(filtered_df, x="선수명", y="승률(%)", markers=True, color="국가")
+    st.plotly_chart(fig, use_container_width=True)
+
+elif graph_type == "경기 출전 수 비교":
+    st.subheader("🎾 선수별 경기 출전 수")
+    fig = px.bar(filtered_df, x="선수명", y="경기 출전 수", color="선수명")
+    st.plotly_chart(fig, use_container_width=True)
+
+elif graph_type == "국가 분포":
+    st.subheader("🌍 국가별 선수 분포")
+    fig = px.pie(filtered_df, names="국가", title="선수 국적 분포")
+    st.plotly_chart(fig, use_container_width=True)
